@@ -1,1168 +1,1054 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-<title>CANOPY SNAG</title>
-<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4099346100621490" crossorigin="anonymous"></script>
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;overflow:hidden;font-family:'Segoe UI',sans-serif;touch-action:none}
-#wrap{position:relative;width:100%;max-width:420px;max-height:750px}
-canvas{display:block;width:100%;height:100%;image-rendering:pixelated}
-#ui{position:absolute;top:0;left:0;width:100%;pointer-events:none}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Canopy Snag — Split Tongue | Free Bug-Catching Reflex Game</title>
+  <meta name="description" content="Tap left or right to catch bugs. Hold to dodge poison. How far can you get before the jungle frenzy takes over? Free hyper-casual game, no install." />
+  <meta name="theme-color" content="#0a0f0a" />
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="Canopy Snag — Split Tongue" />
+  <meta property="og:description" content="Tap left or right to catch bugs. Hold to dodge poison. How far can you get before the jungle frenzy takes over?" />
+  <meta property="og:image" content="https://balinti.github.io/canopy-snag/og.png" />
+  <meta property="og:url" content="https://balinti.github.io/canopy-snag/" />
+  <meta property="og:type" content="website" />
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Canopy Snag — Split Tongue" />
+  <meta name="twitter:description" content="Tap left or right to catch bugs. Hold to dodge poison. Free hyper-casual game." />
+  <meta name="twitter:image" content="https://balinti.github.io/canopy-snag/og.png" />
+
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4099346100621490" crossorigin="anonymous"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #000;
+      display: flex; align-items: center; justify-content: center;
+      overflow: hidden;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      touch-action: none;
+    }
+    #wrap {
+      position: relative;
+      width: 100%; max-width: 420px;
+      height: 100%; max-height: 750px;
+    }
+    canvas {
+      display: block;
+      width: 100%; height: 100%;
+      cursor: pointer;
+    }
+  </style>
 </head>
 <body>
 <div id="wrap"><canvas id="c"></canvas></div>
+
 <script>
-// ─── CANVAS SETUP ───────────────────────────────────────────────────────────
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
-const LOGICAL_W = 420, LOGICAL_H = 750;
-let DPR = window.devicePixelRatio || 1;
-
-function resize() {
-  const wrap = document.getElementById('wrap');
-  const rect = wrap.getBoundingClientRect();
-  DPR = window.devicePixelRatio || 1;
-  canvas.width = LOGICAL_W * DPR;
-  canvas.height = LOGICAL_H * DPR;
-  canvas.style.width = LOGICAL_W + 'px';
-  canvas.style.height = LOGICAL_H + 'px';
-  const scale = Math.min(window.innerWidth / LOGICAL_W, window.innerHeight / LOGICAL_H);
-  wrap.style.transform = `scale(${scale})`;
-  wrap.style.transformOrigin = 'top center';
-  wrap.style.width = LOGICAL_W + 'px';
-  wrap.style.height = LOGICAL_H + 'px';
-}
-resize();
-window.addEventListener('resize', resize);
-
-function s(x) { return x * DPR; } // scale to canvas pixels
-
-// ─── PRNG (mulberry32) ───────────────────────────────────────────────────────
-const urlParams = new URLSearchParams(location.search);
-let SEED = parseInt(urlParams.get('seed')) || (Date.now() & 0xffffffff);
-let TARGET = parseInt(urlParams.get('target')) || 0;
-function mulberry32(a) {
+// ── PRNG ──────────────────────────────────────────────────────────────────────
+function mulberry32(seed) {
   return function() {
-    a |= 0; a = a + 0x6D2B79F5 | 0;
-    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    var t = Math.imul(seed ^ seed >>> 15, 1 | seed);
     t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
 }
-let rng = mulberry32(SEED);
 
-// ─── STORAGE ─────────────────────────────────────────────────────────────────
-let bestScore = parseInt(localStorage.getItem('cs_bestScore')) || 0;
-let bestStreak = parseInt(localStorage.getItem('cs_bestStreak')) || 0;
+// ── URL PARAMS ────────────────────────────────────────────────────────────────
+var urlParams = new URLSearchParams(location.search);
+var SEED = (parseInt(urlParams.get('seed') || String(Date.now())) & 0x7fffffff);
+var TARGET = parseInt(urlParams.get('target') || '0');
+var rng = mulberry32(SEED);
 
-// ─── GAME STATE ──────────────────────────────────────────────────────────────
-const STATE = { START: 0, PLAYING: 1, GAMEOVER: 2 };
-let state = STATE.START;
+// ── CANVAS SETUP ──────────────────────────────────────────────────────────────
+var canvas = document.getElementById('c');
+var ctx = canvas.getContext('2d');
+var wrap = document.getElementById('wrap');
+var W = 420, H = 750, DPR = 1;
 
-// ─── GAME VARS ───────────────────────────────────────────────────────────────
-let score, streak, phase, bgHue, frameCount, frenzyCooldown, frenzyActive, frenzyTimer;
-let retryDelay, retryReady;
-let shakeFrames, shakeMag;
-let phaseUnlocked;
-let firstFrenzy;
+function resize() {
+  var rect = wrap.getBoundingClientRect();
+  W = rect.width || 420;
+  H = rect.height || 750;
+  DPR = window.devicePixelRatio || 1;
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  canvas.style.width = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.scale(DPR, DPR);
+  buildFoliage();
+}
+window.addEventListener('resize', resize);
 
-// ─── FIREFLIES ───────────────────────────────────────────────────────────────
-const NUM_FIREFLIES = 20;
-let fireflies = [];
+// ── STORAGE ───────────────────────────────────────────────────────────────────
+var bestScore = parseInt(localStorage.getItem('cs_best') || '0');
+var bestStreak = parseInt(localStorage.getItem('cs_streak') || '0');
+
+// ── GAME STATE ────────────────────────────────────────────────────────────────
+var state = 'start';
+var score = 0, streak = 0, maxStreak = 0, phase = 1;
+var hue = 130, bgHue = 130, frameCount = 0;
+var shakeFrames = 0, shakeMag = 0;
+var retryTimer = 0;
+var frenzyActive = false, frenzyTimer = 0, frenzyUsed = false;
+var dodgePopups = [], scorePopups = [];
+var edgePulse = 0;
+var tipIndex = 0;
+
+// ── FIREFLIES ─────────────────────────────────────────────────────────────────
+var FIREFLY_COUNT = 20;
+var fireflies = [];
 function initFireflies() {
   fireflies = [];
-  for (let i = 0; i < NUM_FIREFLIES; i++) {
+  for (var i = 0; i < FIREFLY_COUNT; i++) {
     fireflies.push({
-      x: rng() * LOGICAL_W,
-      y: rng() * LOGICAL_H,
-      vx: (rng() - 0.5) * 0.4,
-      vy: (rng() - 0.5) * 0.4,
-      alpha: rng(),
-      alphaDir: rng() > 0.5 ? 1 : -1,
-      hue: 80 + rng() * 60,
-      size: 1.5 + rng() * 2
+      x: Math.random() * W, y: Math.random() * H,
+      dx: (Math.random() - 0.5) * 0.5, dy: (Math.random() - 0.5) * 0.5,
+      alpha: Math.random(), alphaDir: Math.random() > 0.5 ? 1 : -1,
+      r: 1.5 + Math.random() * 1.5, hue: 60 + Math.random() * 60
     });
   }
 }
 
-// ─── FOLIAGE LAYERS ──────────────────────────────────────────────────────────
-let foliageOffset1 = 0, foliageOffset2 = 0;
-const foliageLeaves1 = [], foliageLeaves2 = [];
-function initFoliage() {
-  foliageLeaves1.length = 0;
-  foliageLeaves2.length = 0;
-  for (let i = 0; i < 12; i++) {
-    foliageLeaves1.push({ x: rng() * LOGICAL_W * 2, y: 20 + rng() * 120, size: 30 + rng() * 50, hue: 100 + rng() * 40 });
-    foliageLeaves2.push({ x: rng() * LOGICAL_W * 2, y: 10 + rng() * 80, size: 20 + rng() * 35, hue: 110 + rng() * 30 });
-  }
+// ── FOLIAGE LAYERS ────────────────────────────────────────────────────────────
+var foliageCanvas1 = null, foliageCanvas2 = null;
+function buildFoliage() {
+  foliageCanvas1 = document.createElement('canvas');
+  foliageCanvas1.width = Math.round(W * DPR);
+  foliageCanvas1.height = Math.round(H * DPR);
+  var f1 = foliageCanvas1.getContext('2d');
+  f1.scale(DPR, DPR);
+  drawFoliageLayer(f1, 14, 0.22, 18, '#0d2a12');
+
+  foliageCanvas2 = document.createElement('canvas');
+  foliageCanvas2.width = Math.round(W * DPR);
+  foliageCanvas2.height = Math.round(H * DPR);
+  var f2 = foliageCanvas2.getContext('2d');
+  f2.scale(DPR, DPR);
+  drawFoliageLayer(f2, 8, 0.38, 30, '#0a2010');
 }
 
-// ─── FROG ─────────────────────────────────────────────────────────────────────
-const FROG = {
-  x: LOGICAL_W / 2,
-  y: LOGICAL_H - 100,
-  w: 50, h: 40,
-  eyeState: 'normal', // normal, catch, wince, duck
-  eyeTimer: 0,
-  duckTimer: 0,
+function drawFoliageLayer(c, count, alpha, leafSize, col) {
+  c.globalAlpha = alpha;
+  for (var i = 0; i < count; i++) {
+    var x = (i / count) * W * 1.2 - W * 0.1;
+    var y = Math.sin(i * 1.7) * H * 0.1 + (i % 2 === 0 ? 0 : H - leafSize * 1.5);
+    c.fillStyle = col;
+    c.beginPath();
+    c.ellipse(x, y, leafSize * 1.8, leafSize * 0.8, Math.sin(i) * 0.8, 0, Math.PI * 2);
+    c.fill();
+  }
+  // Side vines
+  for (var j = 0; j < 4; j++) {
+    var vx = j < 2 ? j * 14 : W - 14 + (j - 2) * 14;
+    c.strokeStyle = col; c.lineWidth = 3;
+    c.globalAlpha = alpha * 0.7;
+    c.beginPath();
+    for (var vy = 0; vy < H; vy += 10) {
+      var cvx = vx + Math.sin(vy * 0.04 + j) * 8;
+      if (vy === 0) c.moveTo(cvx, vy); else c.lineTo(cvx, vy);
+    }
+    c.stroke();
+  }
+  c.globalAlpha = 1;
+}
+
+// ── FROG ──────────────────────────────────────────────────────────────────────
+var frog = {
+  x: 210, y: 670,
+  w: 44, h: 32,
+  wince: 0,
+  duck: 0,
+  pupilScale: 1,
+  streakRingCrack: 0
+};
+function resetFrog() {
+  frog.x = W / 2;
+  frog.y = H - 80;
+  frog.wince = 0; frog.duck = 0;
+  frog.pupilScale = 1; frog.streakRingCrack = 0;
+}
+
+// ── TONGUE ────────────────────────────────────────────────────────────────────
+var tongue = {
+  active: false,
+  dir: 1,
+  t: 0,
+  phase: 'idle',
+  extendDur: 110,
+  retractDur: 80,
+  tipX: 0, tipY: 0,
+  hitTested: false,
+  particles: [],
+  trail: []
 };
 
-// ─── TONGUE ──────────────────────────────────────────────────────────────────
-// Two tongues: left arc (dir=-1) and right arc (dir=1)
-function makeTongue(dir) {
-  return {
-    dir, // -1 = left, 1 = right
-    active: false,
-    phase: 'idle', // idle, extend, retract
-    t: 0, // 0..1 progress
-    tipX: 0, tipY: 0,
-    fireTrail: [],
-    streak5: false,
-    startTime: 0,
-  };
-}
-let tongues = [makeTongue(-1), makeTongue(1)];
-const TONGUE_EXTEND_MS = 120, TONGUE_RETRACT_MS = 80;
-
-function getTongueTip(tongue) {
-  // Bezier arc from frog mouth to peak
-  const dir = tongue.dir;
-  const mx = FROG.x + dir * 12; // mouth offset
-  const my = FROG.y - 10;
-  const cx = FROG.x + dir * 80; // control point
-  const cy = FROG.y - 130;
-  const ex = FROG.x + dir * 120; // end point
-  const ey = FROG.y - 80;
-  const t = tongue.t;
-  const x = (1-t)*(1-t)*mx + 2*(1-t)*t*cx + t*t*ex;
-  const y = (1-t)*(1-t)*my + 2*(1-t)*t*cy + t*t*ey;
-  return { x, y, mx, my, cx, cy, ex, ey };
+function tongueFire(dir) {
+  if (tongue.phase !== 'idle') return;
+  tongue.dir = dir;
+  tongue.t = 0;
+  tongue.phase = 'extend';
+  tongue.active = true;
+  tongue.hitTested = false;
+  tongue.particles = [];
+  tongue.trail = [];
 }
 
-// ─── BUGS ─────────────────────────────────────────────────────────────────────
-// Bug pool: max 8
-const MAX_BUGS = 8;
-let bugs = [];
-const BUG_RADIUS = 14;
-
-function getPhaseSpeed(s) {
-  if (s <= 10) return 300;
-  if (s <= 25) return 420;
-  if (s <= 50) return 520;
-  if (s <= 80) return 640;
-  if (s <= 120) return 780;
-  return Math.min(900, 780 + (s - 120) * 2);
+function tongueGetTip() {
+  var sx = frog.x, sy = frog.y - frog.h * 0.3;
+  var ex = frog.x + tongue.dir * W * 0.36;
+  var ey = frog.y - H * 0.46;
+  var cx2 = frog.x + tongue.dir * W * 0.19;
+  var cy2 = frog.y - H * 0.63;
+  var t = tongue.t;
+  var bx = (1-t)*(1-t)*sx + 2*(1-t)*t*cx2 + t*t*ex;
+  var by = (1-t)*(1-t)*sy + 2*(1-t)*t*cy2 + t*t*ey;
+  return { bx:bx, by:by, sx:sx, sy:sy, ex:ex, ey:ey, cx:cx2, cy:cy2 };
 }
 
-function getSpawnInterval(s) {
-  if (s <= 10) return 1400;
-  if (s <= 25) return 1100;
-  if (s <= 50) return 900;
-  if (s <= 80) return 700;
-  if (s <= 120) return 550;
-  return Math.max(350, 550 - (s - 120) * 2);
+function tongueUpdate(dt) {
+  var ms = dt * 1000;
+  if (tongue.phase === 'extend') {
+    tongue.t += ms / tongue.extendDur;
+    if (tongue.t >= 1) { tongue.t = 1; tongue.phase = 'retract'; }
+  } else if (tongue.phase === 'retract') {
+    tongue.t -= ms / tongue.retractDur;
+    if (tongue.t <= 0) { tongue.t = 0; tongue.phase = 'idle'; tongue.active = false; }
+  }
+  if (tongue.phase !== 'idle') {
+    var tip = tongueGetTip();
+    tongue.tipX = tip.bx; tongue.tipY = tip.by;
+    if (tongue.phase === 'extend' && frameCount % 3 === 0) {
+      var hc = streak >= 5 ? 25 + Math.random() * 30 : 100 + Math.random() * 50;
+      tongue.particles.push({
+        x: tongue.tipX + (Math.random()-0.5)*4,
+        y: tongue.tipY + (Math.random()-0.5)*4,
+        alpha: 0.9, r: 2.5, hue: hc, life: 0.22
+      });
+    }
+    if (streak >= 5 && tongue.phase === 'extend' && frameCount % 2 === 0) {
+      tongue.trail.push({ x: tongue.tipX, y: tongue.tipY, alpha: 0.75 });
+    }
+  }
+  tongue.particles = tongue.particles.filter(function(p) {
+    p.alpha -= dt * 4; p.r *= 0.97; return p.alpha > 0;
+  });
+  tongue.trail = tongue.trail.filter(function(tt) {
+    tt.alpha -= dt * 5; return tt.alpha > 0;
+  });
 }
 
-function isPoison(s) {
-  if (s < 26) return false;
-  // Phase 3: obvious poison (30% chance)
-  if (s <= 50) return rng() < 0.25;
-  // Phase 4+: more poison, harder to read
-  return rng() < 0.35;
+// ── BUGS ──────────────────────────────────────────────────────────────────────
+var BUG_RADIUS = 22;
+var MAX_BUGS = 8;
+var bugs = [];
+
+function getPoisonChance() {
+  if (phase < 3) return 0;
+  if (phase === 3) return 0.25;
+  if (phase === 4) return 0.35;
+  return 0.42;
 }
 
-function poisonOpacity(s) {
-  if (s <= 50) return 0.9; // obvious
-  if (s <= 80) return 0.55; // subtler
-  if (s <= 120) return 0.3; // hard
-  return 0.15 + rng() * 0.1; // phase 6: near invisible
+function getBugSpeed() {
+  var speeds = [300, 420, 520, 640, 780, 900];
+  var spd = speeds[Math.min(phase - 1, 5)];
+  return spd + (rng() - 0.5) * 70;
 }
 
-let spawnTimer = 0;
+function spawnOne(lane) {
+  var isPoison = rng() < getPoisonChance();
+  var lookalike = phase >= 4 && isPoison && rng() < 0.65;
+  var cx = lane < 0 ? W * 0.27 : W * 0.73;
+  if (phase >= 5) cx += (rng() - 0.5) * W * 0.24;
+  cx = Math.max(BUG_RADIUS + 10, Math.min(W - BUG_RADIUS - 10, cx));
+  var bHue = isPoison ? (lookalike ? 270 + (rng()-0.5)*18 : 282) : 100 + rng() * 65;
+  bugs.push({
+    x: cx, y: -BUG_RADIUS,
+    lane: lane,
+    speed: getBugSpeed(),
+    poison: isPoison,
+    lookalike: lookalike,
+    caught: false, missed: false, dodged: false,
+    nearMiss: false, nearMissPlayed: false,
+    alpha: 1,
+    hue: bHue,
+    wobblePhase: rng() * Math.PI * 2,
+    r: BUG_RADIUS
+  });
+}
 
 function spawnBug() {
-  const activeBugs = bugs.filter(b => b.alive).length;
-  if (activeBugs >= MAX_BUGS) return;
+  if (bugs.length >= MAX_BUGS) return;
+  var dual = phase >= 2 && rng() < 0.4;
+  if (dual) {
+    spawnOne(-1); spawnOne(1);
+  } else {
+    spawnOne(rng() < 0.5 ? -1 : 1);
+  }
+}
 
-  const dual = score >= 11 && rng() < (score >= 51 ? 0.65 : 0.45);
-  const triple = score >= 51 && rng() < 0.25;
-  const dirs = dual ? [-1, 1] : (triple ? [-1, 0, 1] : [rng() < 0.5 ? -1 : 1]);
+function getSpawnInterval() {
+  var intervals = [1.55, 1.1, 0.85, 0.65, 0.5, 0.38];
+  return intervals[Math.min(phase - 1, 5)] + (rng() - 0.5) * 0.1;
+}
 
-  // Phase 5+: off-center fakes
-  const fake = score >= 81 && rng() < 0.2;
+// ── PARTICLES ─────────────────────────────────────────────────────────────────
+var particles = [];
 
-  dirs.forEach(d => {
-    let lane = d; // -1 = left, 1 = right
-    let xBase;
-    if (lane === 0) { // triple center bait
-      xBase = LOGICAL_W / 2 + (rng() < 0.5 ? -1 : 1) * (30 + rng() * 20);
-      lane = xBase < LOGICAL_W / 2 ? -1 : 1;
-    } else if (fake) {
-      // spawn slightly off-center to bait wrong tap
-      xBase = lane === -1
-        ? LOGICAL_W / 2 - 20 + rng() * 30
-        : LOGICAL_W / 2 - 10 + rng() * 30;
-      // keep correct lane assignment based on actual x position
-      lane = xBase < LOGICAL_W / 2 ? -1 : 1;
-    } else {
-      xBase = lane === -1
-        ? 60 + rng() * (LOGICAL_W / 2 - 80)
-        : LOGICAL_W / 2 + 20 + rng() * (LOGICAL_W / 2 - 80);
+function burst(x, y, pHue, count, speed) {
+  for (var i = 0; i < count; i++) {
+    var a = (i / count) * Math.PI * 2 + (rng() - 0.5) * 0.6;
+    var spd = speed * (0.4 + rng() * 0.6);
+    particles.push({
+      type: 'dot',
+      x: x, y: y,
+      dx: Math.cos(a) * spd * 0.016,
+      dy: Math.sin(a) * spd * 0.016,
+      alpha: 1, r: 3 + rng() * 4,
+      hue: pHue + (rng()-0.5)*30,
+      life: 0.4 + rng() * 0.3
+    });
+  }
+}
+
+function shockwave(x, y, pHue) {
+  particles.push({ type:'ring', x:x, y:y, r:4, maxR:64, alpha:0.85, hue:pHue, life:0.38 });
+}
+
+// ── INPUT ─────────────────────────────────────────────────────────────────────
+var holdTimer = null;
+var holdSide = 1;
+var isHolding = false;
+var dodging = false;
+var HOLD_THRESH = 400;
+
+canvas.addEventListener('pointerdown', handlePointerDown, { passive: false });
+canvas.addEventListener('pointerup', handlePointerUp, { passive: false });
+canvas.addEventListener('pointercancel', handlePointerCancel, { passive: false });
+
+function handlePointerDown(e) {
+  e.preventDefault();
+  var rect = canvas.getBoundingClientRect();
+  var cx = e.clientX - rect.left;
+
+  if (state === 'start') { startGame(); return; }
+  if (state === 'gameover') {
+    if (retryTimer <= 0) {
+      // Check share button
+      var cy = e.clientY - rect.top;
+      if (cy > H * 0.78 + 32 && cy < H * 0.78 + 64 && Math.abs(cx - W/2) < 110) {
+        shareScore(); return;
+      }
+      startGame();
     }
-
-    const poison = isPoison(score);
-    const pOp = poison ? poisonOpacity(score) : 0;
-    const baseHue = poison ? 280 : (60 + rng() * 120);
-    const spd = getPhaseSpeed(score);
-
-    // Lane glow telegraph in phase 5+
-    let telegraph = 0;
-    if (score >= 81) telegraph = 200; // ms
-
-    bugs.push({
-      x: xBase,
-      y: -20,
-      vy: spd,
-      lane, // -1 or 1 (which tongue catches it)
-      radius: BUG_RADIUS,
-      poison,
-      poisonOpacity: pOp,
-      hue: baseHue,
-      alive: true,
-      caught: false,
-      dodged: false,
-      near: false,
-      nearTimer: 0,
-      telegraphTimer: telegraph,
-      tumble: 0,
-      tumbleVx: 0,
-    });
-  });
-}
-
-// ─── PARTICLES ────────────────────────────────────────────────────────────────
-let particles = [];
-
-function spawnParticles(x, y, count, hue, speedMin, speedMax, life, size) {
-  for (let i = 0; i < count; i++) {
-    const angle = rng() * Math.PI * 2;
-    const spd = speedMin + rng() * (speedMax - speedMin);
-    particles.push({
-      x, y,
-      vx: Math.cos(angle) * spd,
-      vy: Math.sin(angle) * spd,
-      life, maxLife: life,
-      hue: hue + (rng() - 0.5) * 30,
-      size: size * (0.5 + rng() * 0.5),
-      alpha: 1,
-    });
-  }
-}
-
-function spawnStreakCrack(x, y) {
-  for (let i = 0; i < 10; i++) {
-    const angle = rng() * Math.PI * 2;
-    particles.push({
-      x, y,
-      vx: Math.cos(angle) * (1 + rng() * 3),
-      vy: Math.sin(angle) * (1 + rng() * 3),
-      life: 25, maxLife: 25,
-      hue: 0, sat: 0, // grey
-      size: 2 + rng() * 3,
-      alpha: 1,
-      grey: true,
-    });
-  }
-}
-
-// ─── SCORE POPUPS ─────────────────────────────────────────────────────────────
-let popups = [];
-function spawnPopup(x, y, text, color) {
-  popups.push({ x, y, text, color, life: 60, maxLife: 60, scale: 1 });
-}
-
-// ─── RINGS ────────────────────────────────────────────────────────────────────
-let rings = [];
-function spawnRing(x, y, color, maxR) {
-  rings.push({ x, y, r: 10, maxR: maxR || 60, color, alpha: 1, life: 30, maxLife: 30 });
-}
-
-// ─── EDGE PULSE ──────────────────────────────────────────────────────────────
-let edgePulse = 0; // frames remaining
-
-// ─── BANNER ──────────────────────────────────────────────────────────────────
-let banner = null; // { text, timer, maxTimer }
-
-// ─── PHASE UNLOCK ─────────────────────────────────────────────────────────────
-let phasePopup = null;
-
-// ─── STREAK RING ─────────────────────────────────────────────────────────────
-let streakRingCracked = false;
-let streakRingCrackTimer = 0;
-
-// ─── HOLD DETECTION ──────────────────────────────────────────────────────────
-const HOLD_THRESHOLD = 400; // ms
-let pointers = {}; // pointerId -> { side, downTime, held }
-
-// ─── INPUT ───────────────────────────────────────────────────────────────────
-function getSide(clientX) {
-  const rect = canvas.getBoundingClientRect();
-  const relX = (clientX - rect.left) / rect.width * LOGICAL_W;
-  return relX < LOGICAL_W / 2 ? -1 : 1;
-}
-
-canvas.addEventListener('pointerdown', e => {
-  if (state === STATE.START) { startGame(); return; }
-  if (state === STATE.GAMEOVER) {
-    if (retryReady) { resetGame(); startGame(); }
     return;
   }
-  const side = getSide(e.clientX);
-  pointers[e.pointerId] = { side, downTime: performance.now(), held: false };
-});
 
-canvas.addEventListener('pointerup', e => {
-  if (!pointers[e.pointerId]) return;
-  const { side, downTime, held } = pointers[e.pointerId];
-  const elapsed = performance.now() - downTime;
-  delete pointers[e.pointerId];
-  if (state !== STATE.PLAYING) return;
-  if (held) return; // was a hold, already processed
-  if (elapsed >= HOLD_THRESHOLD) return; // treated as hold
-  // Tap — fire tongue
-  fireTongue(side);
-});
+  var side = cx < W / 2 ? -1 : 1;
+  holdSide = side;
+  isHolding = false;
+  if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+  holdTimer = setTimeout(function() {
+    isHolding = true;
+    dodging = true;
+    frog.duck = 1;
+  }, HOLD_THRESH);
+}
 
-canvas.addEventListener('pointercancel', e => { delete pointers[e.pointerId]; });
-
-// Hold detection runs in game loop (check elapsed time)
-function checkHolds(dt) {
-  const now = performance.now();
-  for (const id in pointers) {
-    const p = pointers[id];
-    if (!p.held && now - p.downTime >= HOLD_THRESHOLD) {
-      p.held = true;
-      frogDuck();
-    }
+function handlePointerUp(e) {
+  e.preventDefault();
+  if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+  if (state !== 'playing') return;
+  if (!isHolding) {
+    tongueFire(holdSide);
   }
+  isHolding = false;
+  dodging = false;
+  frog.duck = 0;
 }
 
-document.addEventListener('keydown', e => {
-  if (e.repeat) return;
-  if (state === STATE.START) { startGame(); return; }
-  if (state === STATE.GAMEOVER && retryReady) { resetGame(); startGame(); return; }
-  if (state !== STATE.PLAYING) return;
-  if (e.code === 'ArrowLeft' || e.code === 'KeyA') fireTongue(-1);
-  if (e.code === 'ArrowRight' || e.code === 'KeyD') fireTongue(1);
-  if (e.code === 'Space') { e.preventDefault(); frogDuck(); }
+function handlePointerCancel(e) {
+  if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+  isHolding = false;
+  dodging = false;
+  frog.duck = 0;
+}
+
+document.addEventListener('keydown', function(e) {
+  if (e.code === 'Space' || e.code === 'Enter') {
+    e.preventDefault();
+    if (state === 'start') { startGame(); return; }
+    if (state === 'gameover' && retryTimer <= 0) { startGame(); return; }
+    if (state === 'playing') { tongueFire(tongue.dir !== 0 ? tongue.dir : 1); }
+  }
+  if (state === 'playing') {
+    if (e.code === 'ArrowLeft') tongueFire(-1);
+    if (e.code === 'ArrowRight') tongueFire(1);
+  }
 });
 
-function fireTongue(dir) {
-  const idx = dir === -1 ? 0 : 1;
-  const t = tongues[idx];
-  if (t.active) return;
-  t.active = true;
-  t.phase = 'extend';
-  t.t = 0;
-  t.streak5 = streak >= 5;
-  t.fireTrail = [];
-  t.startTime = performance.now();
-}
-
-function frogDuck() {
-  FROG.duckTimer = 60; // frames
-  FROG.eyeState = 'duck';
-  FROG.eyeTimer = 60;
-  // Check if any poison bugs pass during duck
-}
-
-// ─── GAME INIT ───────────────────────────────────────────────────────────────
-function resetGame() {
-  score = 0;
-  streak = 0;
-  phase = 1;
-  bgHue = 160; // teal start
-  frameCount = 0;
-  frenzyCooldown = 0;
-  frenzyActive = false;
-  frenzyTimer = 0;
-  retryDelay = 0;
-  retryReady = false;
-  shakeFrames = 0;
-  shakeMag = 0;
-  edgePulse = 0;
-  streakRingCracked = false;
-  streakRingCrackTimer = 0;
-  phaseUnlocked = { 3: false, 4: false, 5: false, 6: false };
-  firstFrenzy = localStorage.getItem('cs_firstFrenzy') === 'true';
-  banner = null;
-  phasePopup = null;
-  particles = [];
-  popups = [];
-  rings = [];
-  bugs = [];
-  tongues = [makeTongue(-1), makeTongue(1)];
-  spawnTimer = 0;
-  FROG.eyeState = 'normal';
-  FROG.eyeTimer = 0;
-  FROG.duckTimer = 0;
-  rng = mulberry32(SEED);
-  initFireflies();
-  initFoliage();
-}
-
+// ── GAME FLOW ─────────────────────────────────────────────────────────────────
 function startGame() {
-  state = STATE.PLAYING;
+  rng = mulberry32((SEED ^ (Date.now() & 0x7fffffff)) >>> 0);
+  score = 0; streak = 0; maxStreak = 0; phase = 1;
+  hue = 130; bgHue = 130; frameCount = 0;
+  shakeFrames = 0; shakeMag = 0; retryTimer = 0;
+  frenzyActive = false; frenzyTimer = 0; frenzyUsed = false;
+  bugs = []; particles = []; dodgePopups = []; scorePopups = [];
+  edgePulse = 0; spawnTimer = 0;
+  tongue.phase = 'idle'; tongue.active = false;
+  tongue.particles = []; tongue.trail = []; tongue.t = 0;
+  dodging = false; isHolding = false;
+  frog.duck = 0;
+  resetFrog();
+  initFireflies();
+  state = 'playing';
 }
 
-// ─── PHASE CHECK ─────────────────────────────────────────────────────────────
-function checkPhase() {
-  let newPhase = 1;
-  if (score >= 121) newPhase = 6;
-  else if (score >= 81) newPhase = 5;
-  else if (score >= 51) newPhase = 4;
-  else if (score >= 26) newPhase = 3;
-  else if (score >= 11) newPhase = 2;
-
-  if (newPhase > phase) {
-    phase = newPhase;
-    const msgs = { 3: '☠ POISON BUGS INCOMING', 4: '⚠ LOOK-ALIKE BUGS', 5: '⚡ FRENZY ZONE', 6: '∞ ENDLESS CHAOS' };
-    if (msgs[phase]) {
-      phasePopup = { text: msgs[phase], timer: 120, maxTimer: 120 };
-    }
-  }
+function getPhase(s) {
+  if (s <= 10) return 1;
+  if (s <= 25) return 2;
+  if (s <= 50) return 3;
+  if (s <= 80) return 4;
+  if (s <= 120) return 5;
+  return 6;
 }
 
-// ─── FRENZY ──────────────────────────────────────────────────────────────────
-function triggerFrenzy() {
-  if (frenzyCooldown > 0 || frenzyActive) return;
-  frenzyActive = true;
-  frenzyTimer = 90; // 1.5s at 60fps
-  frenzyCooldown = 300;
-  score += 3;
-  banner = { text: 'FRENZY!', timer: 80, maxTimer: 80, color: `hsl(${bgHue + 40}, 100%, 70%)` };
-  if (!firstFrenzy) {
-    firstFrenzy = true;
-    localStorage.setItem('cs_firstFrenzy', 'true');
-    // Extended banner
-    banner = { text: '🐸 FRENZY UNLOCKED!', timer: 120, maxTimer: 120, color: `hsl(${bgHue + 40}, 100%, 70%)` };
-  }
-  spawnParticles(LOGICAL_W/2, LOGICAL_H/2, 30, bgHue, 2, 6, 60, 5);
+function getPhaseName(p) {
+  var names = ['','TUTORIAL','DUAL BUGS','POISON BUGS','LOOK-ALIKE BUGS','FRENZY','ENDLESS ESCALATION'];
+  return names[Math.min(p, 6)];
 }
 
-// ─── COLLISION ───────────────────────────────────────────────────────────────
-function checkTongueCatch(tongue, dt) {
-  const tip = getTongueTip(tongue);
-  tongue.tipX = tip.x;
-  tongue.tipY = tip.y;
-
-  // Update fire trail
-  if (tongue.streak5) {
-    tongue.fireTrail.push({ x: tip.x, y: tip.y, life: 12 });
-  }
-  tongue.fireTrail = tongue.fireTrail.filter(f => {
-    f.life--;
-    return f.life > 0;
-  });
-
-  bugs.forEach(bug => {
-    if (!bug.alive || bug.caught) return;
-    const dx = tip.x - bug.x;
-    const dy = tip.y - bug.y;
-    const dist = Math.sqrt(dx*dx + dy*dy);
-
-    // Near-miss: within 40px but not caught
-    if (dist < 40 && dist >= bug.radius + 8) {
-      bug.near = true;
-      bug.nearTimer = 20;
-    }
-
-    // Catch
-    if (dist < bug.radius + 8) {
-      if (bug.poison) {
-        // Caught a poison bug = death
-        gameOver();
-        return;
-      }
-      // Correct side check: tongue dir must match bug lane
-      if (tongue.dir !== bug.lane) {
-        // Wrong tongue — miss, crack streak
-        bug.alive = false;
-        crackStreak();
-        edgePulse = 12;
-        spawnPopup(bug.x, bug.y, 'WRONG!', '#ff4444');
-        return;
-      }
-      // Valid catch
-      bug.caught = true;
-      bug.alive = false;
-      score++;
-      streak++;
-      if (streak > bestStreak) bestStreak = streak;
-      checkPhase();
-
-      // Catch particles
-      spawnParticles(bug.x, bug.y, 12 + Math.floor(rng() * 8), bug.hue, 2, 5, 35, 4);
-
-      // Score popup
-      let mult = streak >= 10 ? 3 : streak >= 5 ? 2 : 1;
-      if (mult > 1) {
-        score += mult - 1;
-        spawnRing(bug.x, bug.y, `hsl(${bug.hue}, 100%, 70%)`, 70);
-      }
-      spawnPopup(bug.x, bug.y - 20, `+${mult}`, `hsl(${bug.hue}, 100%, 70%)`);
-
-      // Screen shake at streak 10+
-      if (streak >= 10) {
-        shakeFrames = 6;
-        shakeMag = 4;
-      }
-
-      FROG.eyeState = 'catch';
-      FROG.eyeTimer = 20;
-
-      // Frenzy trigger at streak 15
-      if (streak === 15 || (streak > 15 && streak % 15 === 0)) {
-        triggerFrenzy();
-      }
-
-      // BG hue shift
-      bgHue = 160 + (score / 120) * 120; // teal → violet → amber
-      if (bgHue > 280) bgHue = 280 - (bgHue - 280); // bounce
-
-      // Tongue snaps at overshoot
-      spawnRing(tip.x, tip.y, '#ffffff', 30);
-    }
-  });
+function triggerGameOver() {
+  state = 'gameover';
+  retryTimer = 1.5;
+  shakeFrames = 18; shakeMag = 10;
+  tipIndex = Math.floor(Math.random() * TIPS.length);
+  if (score > bestScore) { bestScore = score; localStorage.setItem('cs_best', String(score)); }
+  if (maxStreak > bestStreak) { bestStreak = maxStreak; localStorage.setItem('cs_streak', String(maxStreak)); }
+  burst(frog.x, frog.y, 0, 22, 180);
 }
 
-// ─── STREAK ──────────────────────────────────────────────────────────────────
-function crackStreak() {
-  if (streak > 0) {
-    spawnStreakCrack(FROG.x, FROG.y - 30);
-    streak = 0;
-    streakRingCracked = true;
-    streakRingCrackTimer = 30;
-    FROG.eyeState = 'wince';
-    FROG.eyeTimer = 20;
-  }
-}
+// ── TIPS ──────────────────────────────────────────────────────────────────────
+var TIPS = [
+  'Tap the side matching the bug\'s lane!',
+  'Hold 0.4s to duck — poison bugs will pass safely',
+  'Build streaks for fire tongue and frenzy slow-mo',
+  'Dual bugs? Pick the side that arrives first',
+  'Phase 4+ poison bugs look almost identical — watch the glow',
+  'Near misses won\'t kill you — stay calm, don\'t panic-tap',
+  'Frenzy slows time briefly — ride it to extend your streak',
+  'The ring around the frog shows your current streak',
+];
 
-// ─── GAME OVER ───────────────────────────────────────────────────────────────
-function gameOver() {
-  if (score > bestScore) { bestScore = score; localStorage.setItem('cs_bestScore', bestScore); }
-  if (streak > bestStreak) { bestStreak = streak; }
-  localStorage.setItem('cs_bestStreak', bestStreak);
-  state = STATE.GAMEOVER;
-  retryDelay = 90; // 1.5s before retry button appears
-  shakeFrames = 20;
-  shakeMag = 8;
-  spawnParticles(FROG.x, FROG.y, 20, 0, 1, 4, 50, 5);
-}
+// ── UPDATE ────────────────────────────────────────────────────────────────────
+var spawnTimer = 0;
+var lastTime = 0;
+var lastRealTime = 0;
 
-// ─── UPDATE ──────────────────────────────────────────────────────────────────
-let lastTime = 0;
 function update(ts) {
-  const dt = Math.min((ts - lastTime) / 1000, 0.05);
+  var rawDt = Math.min((ts - lastTime) / 1000, 0.05);
   lastTime = ts;
-  if (state !== STATE.PLAYING) {
-    if (state === STATE.GAMEOVER) {
-      retryDelay--;
-      if (retryDelay <= 0) retryReady = true;
+  if (state !== 'playing') return;
+
+  var dt = rawDt;
+  if (frenzyActive) {
+    dt *= 0.6;
+    frenzyTimer -= rawDt;
+    if (frenzyTimer <= 0) {
+      frenzyActive = false;
+      score += 3;
+      scorePopups.push({ x: W/2, y: H/2, text: '+3 FRENZY!', alpha: 1, scale: 1, timer: 1.0 });
     }
-    return;
   }
 
   frameCount++;
-  checkHolds(dt);
+  phase = getPhase(score);
+  bgHue = 130 + (score / 120) * 200;
 
-  // Frenzy timer
-  if (frenzyActive) {
-    frenzyTimer--;
-    if (frenzyTimer <= 0) frenzyActive = false;
-  }
-  if (frenzyCooldown > 0) frenzyCooldown--;
+  frog.wince = Math.max(0, frog.wince - dt * 3.5);
+  frog.pupilScale += (1 - frog.pupilScale) * dt * 9;
+  frog.streakRingCrack = Math.max(0, frog.streakRingCrack - dt * 2.8);
+  edgePulse = Math.max(0, edgePulse - dt * 5.5);
 
-  const timeScale = frenzyActive ? 0.6 : 1;
+  if (shakeFrames > 0) shakeFrames--;
+
+  tongueUpdate(dt);
 
   // Spawn bugs
-  spawnTimer -= dt * 1000 * timeScale;
+  spawnTimer -= dt;
   if (spawnTimer <= 0) {
     spawnBug();
-    spawnTimer = getSpawnInterval(score);
+    spawnTimer = getSpawnInterval();
+  }
+
+  // Frenzy trigger
+  if (!frenzyUsed && streak >= 15 && !frenzyActive) {
+    frenzyActive = true;
+    frenzyTimer = 1.5;
+    frenzyUsed = true;
   }
 
   // Update bugs
-  bugs.forEach(bug => {
-    if (!bug.alive) return;
-    bug.y += bug.vy * dt * timeScale;
-    if (bug.nearTimer > 0) bug.nearTimer--;
-    if (bug.near && bug.nearTimer <= 0) bug.near = false;
-    if (bug.telegraphTimer > 0) bug.telegraphTimer -= dt * 1000;
-
-    // Bug tumble (near miss)
-    if (bug.tumble > 0) {
-      bug.x += bug.tumbleVx * dt * 60;
-      bug.tumble--;
+  for (var i = 0; i < bugs.length; i++) {
+    var b = bugs[i];
+    if (b.caught || b.missed || b.dodged) {
+      b.alpha = Math.max(0, b.alpha - dt * 5);
+      continue;
     }
+    b.y += b.speed * dt * (frenzyActive ? 0.6 : 1);
+    b.wobblePhase += dt * 2.8;
 
-    // Fell off bottom
-    if (bug.y > LOGICAL_H + 30) {
-      if (!bug.poison && !FROG.duckTimer) {
-        // Missed a bug = crack streak but no death
-        if (bug.lane === -1 || bug.lane === 1) {
-          crackStreak();
-          edgePulse = 12;
+    // Tongue hit check
+    if (tongue.phase !== 'idle' && !tongue.hitTested && !b.caught && !b.missed) {
+      if (b.lane === tongue.dir || Math.abs(tongue.tipX - b.x) < BUG_RADIUS * 2.5) {
+        var dx = tongue.tipX - b.x;
+        var dy = tongue.tipY - b.y;
+        var dist = Math.sqrt(dx*dx + dy*dy);
+        if (dist < BUG_RADIUS + 14) {
+          tongue.hitTested = true;
+          if (b.poison && !dodging) {
+            b.caught = true;
+            triggerGameOver();
+            return;
+          } else if (!b.poison) {
+            b.caught = true;
+            streak++;
+            if (streak > maxStreak) maxStreak = streak;
+            score++;
+            frog.pupilScale = 1.65;
+            burst(b.x, b.y, b.hue, 14 + Math.min(streak, 8), 160 + streak * 6);
+            if (streak >= 2) shockwave(b.x, b.y, b.hue);
+            var popText = streak > 1 ? 'x' + streak : '+1';
+            scorePopups.push({ x: b.x, y: b.y - 10, text: popText, alpha: 1, scale: 1.0, timer: 0.65 });
+            if (streak >= 10 && streak % 5 === 0) { shakeFrames = 6; shakeMag = 4; }
+            // Re-allow frenzy after it expires
+            if (frenzyUsed && !frenzyActive && streak >= 15) {
+              frenzyUsed = false;
+            }
+          }
+        }
+        // Near miss
+        if (!b.caught && dist < BUG_RADIUS + 42 && !b.nearMissPlayed) {
+          b.nearMiss = true; b.nearMissPlayed = true;
+          burst(tongue.tipX, tongue.tipY, 55, 5, 60);
         }
       }
-      bug.alive = false;
     }
 
-    // Duck check: poison bug passes during duck
-    if (bug.poison && FROG.duckTimer > 0) {
-      // Poison passes safely — check if it's close to frog
-      if (Math.abs(bug.y - FROG.y) < 60 && bug.y > FROG.y - 80) {
-        bug.dodged = true;
-        bug.alive = false;
+    // Dodge check for poison
+    if (!b.caught && !b.dodged && b.poison && dodging) {
+      if (b.y > frog.y - 36 && b.y < frog.y + 36 && Math.abs(b.x - frog.x) < W * 0.42) {
+        b.dodged = true;
         score++;
-        checkPhase();
-        bgHue = 160 + (score / 120) * 120;
-        // Dodge visual
-        spawnPopup(bug.x, bug.y - 20, 'DODGE! +1', '#44ff88');
-        // Purple streak particles
-        spawnParticles(bug.x, bug.y, 8, 270, 1, 3, 25, 3);
+        dodgePopups.push({ x: frog.x, y: frog.y - 55, alpha: 1, timer: 0.85 });
+        burst(b.x, b.y, 280, 8, 80);
       }
     }
-  });
 
-  // Remove dead bugs
-  bugs = bugs.filter(b => b.alive || (b.near && b.nearTimer > 0));
-
-  // Update tongues
-  tongues.forEach(tongue => {
-    if (!tongue.active) return;
-    const extendFrames = TONGUE_EXTEND_MS / (1000/60);
-    const retractFrames = TONGUE_RETRACT_MS / (1000/60);
-
-    if (tongue.phase === 'extend') {
-      tongue.t += (1 / extendFrames) * timeScale;
-      if (tongue.t >= 1) { tongue.t = 1; tongue.phase = 'retract'; }
-      checkTongueCatch(tongue, dt);
-    } else if (tongue.phase === 'retract') {
-      tongue.t -= (1 / retractFrames) * timeScale;
-      if (tongue.t <= 0) {
-        tongue.t = 0;
-        tongue.phase = 'idle';
-        tongue.active = false;
-        tongue.fireTrail = [];
+    // Missed (fell past frog, not caught/dodged)
+    if (!b.caught && !b.dodged && b.y > frog.y + 25 && !b.missed) {
+      b.missed = true;
+      if (!b.poison) {
+        streak = 0;
+        frog.wince = 1;
+        edgePulse = 1;
+        frog.streakRingCrack = 1;
+        burst(frog.x, frog.y - 18, 0, 9, 80);
       }
     }
-  });
-
-  // Duck timer
-  if (FROG.duckTimer > 0) FROG.duckTimer--;
-
-  // Eye timer
-  if (FROG.eyeTimer > 0) {
-    FROG.eyeTimer--;
-    if (FROG.eyeTimer === 0) FROG.eyeState = 'normal';
   }
 
-  // Particles
-  particles.forEach(p => {
-    p.x += p.vx;
-    p.y += p.vy;
-    p.vy += 0.05;
-    p.life--;
-    p.alpha = p.life / p.maxLife;
+  // Cull dead bugs
+  bugs = bugs.filter(function(b) {
+    if ((b.caught || b.missed || b.dodged) && b.alpha <= 0) return false;
+    if (!b.caught && !b.missed && !b.dodged && b.y > H + 60) return false;
+    return true;
   });
-  particles = particles.filter(p => p.life > 0);
+
+  // Update particles
+  for (var pi = particles.length - 1; pi >= 0; pi--) {
+    var p = particles[pi];
+    p.life -= rawDt;
+    if (p.type === 'ring') {
+      p.r += (p.maxR / 0.38) * rawDt;
+      p.alpha -= rawDt / 0.38;
+    } else {
+      p.x += p.dx * 60 * rawDt;
+      p.y += p.dy * 60 * rawDt;
+      p.dy += 0.1 * rawDt * 60 * 0.016;
+      p.alpha = Math.max(0, p.life / 0.55);
+      p.r = Math.max(0.3, p.r * 0.975);
+    }
+    if (p.life <= 0 || p.alpha <= 0) { particles.splice(pi, 1); }
+  }
 
   // Popups
-  popups.forEach(p => {
-    p.y -= 1.2;
-    p.life--;
-    p.scale = p.life > p.maxLife * 0.5 ? 1 + 0.4 * (1 - p.life / p.maxLife) : 1.4 - 0.4 * (p.life / p.maxLife);
-  });
-  popups = popups.filter(p => p.life > 0);
-
-  // Rings
-  rings.forEach(r => {
-    r.r += (r.maxR - r.r) * 0.2;
-    r.life--;
-    r.alpha = r.life / r.maxLife;
-  });
-  rings = rings.filter(r => r.life > 0);
-
-  // Screen shake
-  if (shakeFrames > 0) shakeFrames--;
-
-  // Edge pulse
-  if (edgePulse > 0) edgePulse--;
-
-  // Streak ring crack
-  if (streakRingCrackTimer > 0) streakRingCrackTimer--;
-  else streakRingCracked = false;
-
-  // Banner
-  if (banner) {
-    banner.timer--;
-    if (banner.timer <= 0) banner = null;
+  for (var di = dodgePopups.length - 1; di >= 0; di--) {
+    var d = dodgePopups[di];
+    d.timer -= dt; d.y -= dt * 45; d.alpha = Math.max(0, d.timer / 0.85);
+    if (d.timer <= 0) dodgePopups.splice(di, 1);
   }
-
-  // Phase popup
-  if (phasePopup) {
-    phasePopup.timer--;
-    if (phasePopup.timer <= 0) phasePopup = null;
+  for (var si = scorePopups.length - 1; si >= 0; si--) {
+    var sp = scorePopups[si];
+    sp.timer -= dt; sp.y -= dt * 55; sp.alpha = Math.max(0, sp.timer / 0.65);
+    sp.scale = 1 + (1 - sp.timer / 0.65) * 0.45;
+    if (sp.timer <= 0) scorePopups.splice(si, 1);
   }
 
   // Fireflies
-  fireflies.forEach(f => {
-    f.x += f.vx;
-    f.y += f.vy;
-    f.alpha += 0.02 * f.alphaDir;
-    if (f.alpha >= 1) { f.alpha = 1; f.alphaDir = -1; }
-    if (f.alpha <= 0.1) { f.alpha = 0.1; f.alphaDir = 1; }
-    if (f.x < 0) f.x = LOGICAL_W;
-    if (f.x > LOGICAL_W) f.x = 0;
-    if (f.y < 0) f.y = LOGICAL_H;
-    if (f.y > LOGICAL_H) f.y = 0;
-  });
+  for (var fi = 0; fi < fireflies.length; fi++) {
+    var ff = fireflies[fi];
+    ff.x += ff.dx; ff.y += ff.dy;
+    if (ff.x < 0) ff.x = W; if (ff.x > W) ff.x = 0;
+    if (ff.y < 0) ff.y = H; if (ff.y > H) ff.y = 0;
+    ff.alpha += ff.alphaDir * rawDt * 0.45;
+    if (ff.alpha >= 1) { ff.alpha = 1; ff.alphaDir = -1; }
+    if (ff.alpha <= 0.08) { ff.alpha = 0.08; ff.alphaDir = 1; }
+  }
 
-  // Foliage parallax
-  foliageOffset1 = (foliageOffset1 + 0.2) % (LOGICAL_W * 2);
-  foliageOffset2 = (foliageOffset2 + 0.35) % (LOGICAL_W * 2);
+  // Retry timer
+  if (state === 'gameover' && retryTimer > 0) {
+    retryTimer -= rawDt;
+    if (retryTimer < 0) retryTimer = 0;
+  }
 }
 
-// ─── DRAW ─────────────────────────────────────────────────────────────────────
+// ── DRAW ──────────────────────────────────────────────────────────────────────
 function draw() {
   ctx.save();
-  ctx.scale(DPR, DPR);
-
-  // Screen shake
-  let sx = 0, sy = 0;
   if (shakeFrames > 0) {
-    sx = (Math.random() - 0.5) * shakeMag * 2;
-    sy = (Math.random() - 0.5) * shakeMag * 2;
-    ctx.translate(sx, sy);
+    ctx.translate((Math.random()-0.5)*shakeMag*2, (Math.random()-0.5)*shakeMag*2);
   }
 
   // BG
-  const hue = state === STATE.PLAYING ? bgHue : 160;
-  ctx.fillStyle = `hsl(${hue}, 18%, 5%)`;
-  ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+  ctx.fillStyle = 'hsl(' + (bgHue % 360) + ',18%,5%)';
+  ctx.fillRect(0, 0, W, H);
 
-  // Frenzy vignette
-  if (frenzyActive) {
-    const vigAlpha = 0.3 + 0.15 * Math.sin(frameCount * 0.2);
-    const vig = ctx.createRadialGradient(LOGICAL_W/2, LOGICAL_H/2, LOGICAL_H*0.3, LOGICAL_W/2, LOGICAL_H/2, LOGICAL_H*0.7);
-    vig.addColorStop(0, `hsla(${bgHue+40}, 100%, 50%, 0)`);
-    vig.addColorStop(1, `hsla(${bgHue+40}, 100%, 50%, ${vigAlpha})`);
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+  // Foliage parallax
+  if (foliageCanvas1) {
+    var s1 = (frameCount * 0.18) % H;
+    ctx.drawImage(foliageCanvas1, 0, -s1, W, H);
+    if (s1 > 0) ctx.drawImage(foliageCanvas1, 0, H - s1, W, H);
+  }
+  if (foliageCanvas2) {
+    var s2 = (frameCount * 0.09) % H;
+    ctx.drawImage(foliageCanvas2, 0, -s2, W, H);
+    if (s2 > 0) ctx.drawImage(foliageCanvas2, 0, H - s2, W, H);
   }
 
   // Fireflies
-  fireflies.forEach(f => {
+  for (var fi = 0; fi < fireflies.length; fi++) {
+    var ff = fireflies[fi];
     ctx.save();
-    ctx.globalAlpha = f.alpha * 0.7;
-    ctx.shadowColor = `hsl(${f.hue}, 100%, 70%)`;
-    ctx.shadowBlur = 8;
-    ctx.fillStyle = `hsl(${f.hue}, 100%, 80%)`;
-    ctx.beginPath();
-    ctx.arc(f.x, f.y, f.size, 0, Math.PI*2);
-    ctx.fill();
+    ctx.globalAlpha = ff.alpha;
+    var grd = ctx.createRadialGradient(ff.x, ff.y, 0, ff.x, ff.y, ff.r * 3.5);
+    grd.addColorStop(0, 'hsla(' + ff.hue + ',100%,88%,1)');
+    grd.addColorStop(1, 'hsla(' + ff.hue + ',100%,70%,0)');
+    ctx.fillStyle = grd;
+    ctx.beginPath(); ctx.arc(ff.x, ff.y, ff.r * 3.5, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
-  });
-
-  // Foliage layer 1 (back, slow)
-  drawFoliage(foliageLeaves1, foliageOffset1, 0.2);
-  // Foliage layer 2 (front, faster)
-  drawFoliage(foliageLeaves2, foliageOffset2, 0.4);
-
-  if (state === STATE.START) {
-    drawStart();
-    ctx.restore();
-    return;
   }
 
-  // Edge pulse (miss indicator)
+  // Frenzy vignette
+  if (frenzyActive) {
+    var v = ctx.createRadialGradient(W/2, H/2, H*0.28, W/2, H/2, H*0.78);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, 'hsla(' + (bgHue%360) + ',80%,38%,0.2)');
+    ctx.fillStyle = v;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Edge miss pulse
   if (edgePulse > 0) {
-    const ea = (edgePulse / 12) * 0.5;
     ctx.save();
-    ctx.globalAlpha = ea;
-    ctx.strokeStyle = '#ff3333';
-    ctx.lineWidth = 20;
-    ctx.strokeRect(0, 0, LOGICAL_W, LOGICAL_H);
+    ctx.globalAlpha = edgePulse * 0.65;
+    var ep = ctx.createRadialGradient(W/2, H/2, H*0.32, W/2, H/2, H*0.78);
+    ep.addColorStop(0, 'rgba(0,0,0,0)');
+    ep.addColorStop(1, 'rgba(255,30,30,0.85)');
+    ctx.fillStyle = ep;
+    ctx.fillRect(0, 0, W, H);
     ctx.restore();
   }
 
-  // Bug telegraph lanes (phase 5+)
-  bugs.forEach(bug => {
-    if (bug.telegraphTimer > 0 && bug.telegraphTimer < 200) {
-      const a = (bug.telegraphTimer / 200) * 0.4;
-      ctx.save();
-      ctx.globalAlpha = a;
-      const laneX = bug.lane === -1 ? 0 : LOGICAL_W / 2;
-      const grad = ctx.createLinearGradient(laneX, 0, laneX + LOGICAL_W/2, 0);
-      grad.addColorStop(0, `hsla(${bug.hue}, 100%, 60%, 0)`);
-      grad.addColorStop(0.5, `hsla(${bug.hue}, 100%, 60%, 0.3)`);
-      grad.addColorStop(1, `hsla(${bug.hue}, 100%, 60%, 0)`);
-      ctx.fillStyle = grad;
-      ctx.fillRect(laneX, 0, LOGICAL_W/2, LOGICAL_H);
-      ctx.restore();
+  if (state === 'start') { drawStart(); ctx.restore(); return; }
+  if (state === 'gameover') { drawGameOver(); ctx.restore(); return; }
+
+  // Lane glow (phase 5+)
+  if (phase >= 5) {
+    for (var bi = 0; bi < bugs.length; bi++) {
+      var b = bugs[bi];
+      if (b.y < -BUG_RADIUS + 20 && !b.caught && !b.missed) {
+        var lx = b.lane < 0 ? W * 0.27 : W * 0.73;
+        ctx.save();
+        ctx.globalAlpha = 0.18;
+        ctx.fillStyle = b.poison ? '#c040ff' : '#40ff88';
+        ctx.fillRect(lx - 28, 0, 56, 35);
+        ctx.restore();
+      }
     }
-  });
+  }
 
-  // Bugs
-  bugs.forEach(bug => {
-    if (!bug.alive && !bug.near) return;
-    ctx.save();
-
-    // Tumble rotation
-    if (bug.tumble > 0) {
-      ctx.translate(bug.x, bug.y);
-      ctx.rotate(bug.tumble * 0.1);
-      ctx.translate(-bug.x, -bug.y);
-    }
-
-    // Bug body
-    const bAlpha = bug.near && !bug.alive ? (bug.nearTimer / 20) * 0.7 : 1;
-    ctx.globalAlpha = bAlpha;
-
-    // Glow
-    ctx.shadowColor = `hsl(${bug.hue}, 100%, 60%)`;
-    ctx.shadowBlur = 12;
-    ctx.fillStyle = `hsl(${bug.hue}, 85%, 55%)`;
-    ctx.beginPath();
-    ctx.arc(bug.x, bug.y, bug.radius, 0, Math.PI*2);
-    ctx.fill();
-
-    // Poison underside glow (purple)
-    if (bug.poison) {
-      ctx.globalAlpha = bug.poisonOpacity * bAlpha;
-      ctx.shadowColor = `hsl(280, 100%, 60%)`;
-      ctx.shadowBlur = 16;
-      ctx.fillStyle = `hsl(280, 90%, 55%)`;
-      ctx.beginPath();
-      ctx.arc(bug.x, bug.y + 4, bug.radius * 0.7, 0, Math.PI*2);
-      ctx.fill();
-    }
-
-    // Near miss crackle
-    if (bug.near && bug.alive) {
-      ctx.globalAlpha = 0.8;
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([3, 4]);
-      ctx.beginPath();
-      ctx.arc(bug.x, bug.y, bug.radius + 6, 0, Math.PI*2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-
-    ctx.restore();
-  });
-
-  // Rings
-  rings.forEach(r => {
-    ctx.save();
-    ctx.globalAlpha = r.alpha;
-    ctx.strokeStyle = r.color;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(r.x, r.y, r.r, 0, Math.PI*2);
-    ctx.stroke();
-    ctx.restore();
-  });
-
-  // Tongues
-  tongues.forEach(tongue => {
-    if (!tongue.active && tongue.fireTrail.length === 0) return;
-
-    // Fire trail
-    tongue.fireTrail.forEach(f => {
-      ctx.save();
-      ctx.globalAlpha = f.life / 12 * 0.8;
-      ctx.shadowColor = `hsl(30, 100%, 60%)`;
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = `hsl(${40 + f.life * 3}, 100%, 60%)`;
-      ctx.beginPath();
-      ctx.arc(f.x, f.y, 4 + f.life * 0.3, 0, Math.PI*2);
-      ctx.fill();
-      ctx.restore();
-    });
-
-    if (!tongue.active) return;
-
-    const tip = getTongueTip(tongue);
-    const { mx, my, cx, cy, ex, ey } = tip;
-
-    // Tongue bezier
-    ctx.save();
-    ctx.shadowColor = `hsl(${tongue.streak5 ? 30 : 120}, 100%, 50%)`;
-    ctx.shadowBlur = tongue.streak5 ? 12 : 6;
-    ctx.strokeStyle = tongue.streak5
-      ? `hsl(${30 + tongue.t * 30}, 100%, 60%)`
-      : `hsl(120, 80%, 50%)`;
-    ctx.lineWidth = 5 - tongue.t * 2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(mx, my);
-    ctx.quadraticCurveTo(cx, cy, tip.x, tip.y);
-    ctx.stroke();
-
-    // Tongue tip orb
-    ctx.shadowBlur = 16;
-    ctx.fillStyle = tongue.streak5 ? '#ffcc44' : '#88ff66';
-    ctx.beginPath();
-    ctx.arc(tip.x, tip.y, 6, 0, Math.PI*2);
-    ctx.fill();
-    ctx.restore();
-
-    // Particle ribbon along curve (10 motes)
-    for (let i = 0; i < 10; i++) {
-      const t2 = i / 9 * tongue.t;
-      const px = (1-t2)*(1-t2)*mx + 2*(1-t2)*t2*cx + t2*t2*ex;
-      const py = (1-t2)*(1-t2)*my + 2*(1-t2)*t2*cy + t2*t2*ey;
-      const a = (1 - Math.abs(t2 - tongue.t * 0.5) / (tongue.t * 0.5 + 0.01)) * 0.7;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, a);
-      ctx.shadowColor = tongue.streak5 ? '#ff8800' : '#66ff44';
-      ctx.shadowBlur = 8;
-      ctx.fillStyle = tongue.streak5 ? '#ffaa44' : '#aaffaa';
-      ctx.beginPath();
-      ctx.arc(px, py, 3, 0, Math.PI*2);
-      ctx.fill();
-      ctx.restore();
-    }
-  });
-
-  // Frog
+  drawParticles();
+  drawTongueTrail();
+  drawTongue();
+  drawBugs();
   drawFrog();
-
-  // Particles
-  particles.forEach(p => {
-    ctx.save();
-    ctx.globalAlpha = p.alpha * 0.9;
-    if (p.grey) {
-      ctx.fillStyle = `hsl(0, 0%, 60%)`;
-    } else {
-      ctx.shadowColor = `hsl(${p.hue}, 100%, 60%)`;
-      ctx.shadowBlur = 8;
-      ctx.fillStyle = `hsl(${p.hue}, 90%, 60%)`;
-    }
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.size, 0, Math.PI*2);
-    ctx.fill();
-    ctx.restore();
-  });
-
-  // Popups
-  popups.forEach(p => {
-    ctx.save();
-    ctx.globalAlpha = p.life / p.maxLife;
-    ctx.font = `bold ${Math.round(18 * p.scale)}px 'Segoe UI', sans-serif`;
-    ctx.fillStyle = p.color;
-    ctx.textAlign = 'center';
-    ctx.shadowColor = p.color;
-    ctx.shadowBlur = 10;
-    ctx.fillText(p.text, p.x, p.y);
-    ctx.restore();
-  });
-
-  // HUD
+  drawStreakRing();
+  drawPopups();
   drawHUD();
 
-  // Banner
-  if (banner) {
-    const ba = Math.min(1, banner.timer / 20) * Math.min(1, (banner.maxTimer - banner.timer + 1) / 10);
+  // Frenzy banner
+  if (frenzyActive) {
     ctx.save();
-    ctx.globalAlpha = ba;
-    ctx.font = `bold 36px 'Segoe UI', sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = banner.color || '#ffffff';
-    ctx.shadowColor = banner.color || '#ffffff';
-    ctx.shadowBlur = 20;
-    ctx.fillText(banner.text, LOGICAL_W/2, LOGICAL_H/2 - 40);
+    ctx.textAlign = 'center'; ctx.font = 'bold 28px Segoe UI,system-ui';
+    ctx.fillStyle = 'hsla(' + (bgHue%360) + ',100%,75%,' + (0.55 + Math.sin(frameCount*0.28)*0.35) + ')';
+    ctx.shadowColor = 'hsla(' + (bgHue%360) + ',100%,60%,0.8)';
+    ctx.shadowBlur = 16;
+    ctx.fillText('\u26A1 FRENZY \u26A1', W/2, 62);
     ctx.restore();
   }
-
-  // Phase popup
-  if (phasePopup) {
-    const pa = Math.min(1, (phasePopup.maxTimer - phasePopup.timer + 1) / 15) * Math.min(1, phasePopup.timer / 15);
-    ctx.save();
-    ctx.globalAlpha = pa;
-    ctx.font = `bold 22px 'Segoe UI', sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffdd44';
-    ctx.shadowColor = '#ff8800';
-    ctx.shadowBlur = 15;
-    ctx.fillText(phasePopup.text, LOGICAL_W/2, 140);
-    ctx.restore();
-  }
-
-  if (state === STATE.GAMEOVER) drawGameOver();
 
   ctx.restore();
 }
 
-function drawFoliage(leaves, offset, alpha) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  leaves.forEach(l => {
-    const x = (l.x - offset + LOGICAL_W * 2) % (LOGICAL_W * 2);
-    ctx.fillStyle = `hsl(${l.hue}, 60%, 15%)`;
+function drawParticles() {
+  for (var i = 0; i < particles.length; i++) {
+    var p = particles[i];
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, p.alpha);
+    if (p.type === 'ring') {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(0.5, p.r), 0, Math.PI * 2);
+      ctx.strokeStyle = 'hsl(' + p.hue + ',100%,70%)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(0.3, p.r), 0, Math.PI * 2);
+      ctx.fillStyle = 'hsl(' + p.hue + ',100%,66%)';
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function drawTongueTrail() {
+  if (streak < 5 || tongue.trail.length < 2) return;
+  for (var i = 0; i < tongue.trail.length; i++) {
+    var tt = tongue.trail[i];
+    ctx.save();
+    ctx.globalAlpha = tt.alpha;
     ctx.beginPath();
-    ctx.ellipse(x, l.y, l.size, l.size * 0.5, 0.3, 0, Math.PI*2);
+    ctx.arc(tt.x, tt.y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = 'hsl(' + (25 + i * 2) + ',100%,65%)';
     ctx.fill();
-  });
+    ctx.restore();
+  }
+}
+
+function drawTongue() {
+  if (tongue.phase === 'idle') return;
+  var tip = tongueGetTip();
+
+  // Tongue curve
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(tip.sx, tip.sy);
+  ctx.quadraticCurveTo(tip.cx, tip.cy, tip.bx, tip.by);
+  ctx.strokeStyle = streak >= 5 ? 'hsl(26,100%,62%)' : 'hsl(' + ((bgHue+20)%360) + ',75%,62%)';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.shadowColor = streak >= 5 ? 'rgba(255,140,0,0.6)' : 'rgba(80,220,120,0.5)';
+  ctx.shadowBlur = 8;
+  ctx.stroke();
   ctx.restore();
+
+  // Tip dot
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(tip.bx, tip.by, 6, 0, Math.PI * 2);
+  ctx.fillStyle = streak >= 5 ? '#ffb830' : '#88ffaa';
+  ctx.shadowColor = streak >= 5 ? '#ff8800' : '#44ff88';
+  ctx.shadowBlur = 10;
+  ctx.fill();
+  ctx.restore();
+
+  // Overshoot snap ring
+  if (tongue.t >= 0.93 && tongue.phase === 'extend') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(tip.bx, tip.by, 11, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Ribbon particles
+  for (var i = 0; i < tongue.particles.length; i++) {
+    var tp = tongue.particles[i];
+    ctx.save();
+    ctx.globalAlpha = tp.alpha;
+    ctx.beginPath();
+    ctx.arc(tp.x, tp.y, tp.r, 0, Math.PI * 2);
+    ctx.fillStyle = 'hsl(' + tp.hue + ',100%,72%)';
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawBugs() {
+  for (var i = 0; i < bugs.length; i++) {
+    var b = bugs[i];
+    if (b.alpha <= 0) continue;
+    var bx = b.x + Math.sin(b.wobblePhase) * 4.5;
+    var by = b.y;
+
+    ctx.save();
+    ctx.globalAlpha = b.alpha;
+
+    // Poison glow
+    if (b.poison) {
+      var ga = b.lookalike ? 0.13 : 0.42;
+      var pg = ctx.createRadialGradient(bx, by, 0, bx, by, b.r * 2.2);
+      pg.addColorStop(0, 'hsla(280,100%,62%,' + ga + ')');
+      pg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = pg;
+      ctx.beginPath(); ctx.arc(bx, by, b.r * 2.2, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Body gradient
+    var bg = ctx.createRadialGradient(bx - b.r*0.2, by - b.r*0.2, 0, bx, by, b.r);
+    bg.addColorStop(0, 'hsl(' + b.hue + ',90%,82%)');
+    bg.addColorStop(0.55, 'hsl(' + b.hue + ',80%,55%)');
+    bg.addColorStop(1, 'hsl(' + b.hue + ',65%,28%)');
+    ctx.fillStyle = bg;
+    ctx.beginPath(); ctx.arc(bx, by, b.r, 0, Math.PI * 2); ctx.fill();
+
+    // Wings
+    ctx.save();
+    ctx.globalAlpha *= 0.48;
+    ctx.fillStyle = b.poison ? 'rgba(190,100,255,0.38)' : 'rgba(190,255,150,0.38)';
+    ctx.beginPath(); ctx.ellipse(bx - b.r*0.85, by - 5, b.r*0.9, b.r*0.42, -0.45, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(bx + b.r*0.85, by - 5, b.r*0.9, b.r*0.42, 0.45, 0, Math.PI*2); ctx.fill();
+    ctx.restore();
+
+    // Near-miss crackle
+    if (b.nearMiss && !b.caught) {
+      ctx.strokeStyle = 'rgba(255,240,80,0.9)';
+      ctx.lineWidth = 1.5;
+      for (var ni = 0; ni < 5; ni++) {
+        var na = (ni / 5) * Math.PI * 2 + b.wobblePhase;
+        ctx.beginPath();
+        ctx.moveTo(bx + Math.cos(na)*b.r, by + Math.sin(na)*b.r);
+        ctx.lineTo(bx + Math.cos(na)*(b.r+10), by + Math.sin(na)*(b.r+10));
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
 }
 
 function drawFrog() {
-  const fx = FROG.x;
-  const fy = FROG.duckTimer > 0 ? FROG.y + 8 : FROG.y;
-  const scaleY = FROG.duckTimer > 0 ? 0.7 : 1;
+  var fx = frog.x;
+  var fy = frog.y + frog.duck * 14;
+  var bH = frog.h * (1 + frog.duck * 0.22);
+  var bW = frog.w * (1 + frog.duck * 0.18);
+  var wince = frog.wince;
 
   ctx.save();
-  ctx.translate(fx, fy);
-  ctx.scale(1, scaleY);
 
-  // Streak ring around frog
-  if (streak > 0 && !streakRingCracked) {
-    const ringA = Math.min(1, streak / 5) * 0.8;
-    const ringR = 35 + streak * 0.5;
-    const ringHue = streak >= 15 ? bgHue + 40 : streak >= 10 ? bgHue + 20 : bgHue;
-    ctx.save();
-    ctx.globalAlpha = ringA;
-    ctx.shadowColor = `hsl(${ringHue}, 100%, 60%)`;
-    ctx.shadowBlur = 16;
-    ctx.strokeStyle = `hsl(${ringHue}, 100%, 65%)`;
-    ctx.lineWidth = 2 + streak * 0.1;
-    ctx.beginPath();
-    ctx.arc(0, 0, ringR, 0, Math.PI*2);
-    ctx.stroke();
-    ctx.restore();
-  } else if (streakRingCracked && streakRingCrackTimer > 0) {
-    // Cracked ring (broken arc)
-    const ca = streakRingCrackTimer / 30;
-    ctx.save();
-    ctx.globalAlpha = ca * 0.5;
-    ctx.strokeStyle = '#888';
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 5; i++) {
-      const angle = i * Math.PI * 2 / 5 + streakRingCrackTimer * 0.1;
-      ctx.beginPath();
-      ctx.arc(0, 0, 35, angle, angle + 0.4);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
+  // Shadow
+  ctx.globalAlpha = 0.3;
+  ctx.beginPath();
+  ctx.ellipse(fx, fy + bH*0.44, bW*0.65, 5.5, 0, 0, Math.PI*2);
+  ctx.fillStyle = '#000'; ctx.fill();
+  ctx.globalAlpha = 1;
 
   // Body
-  ctx.fillStyle = '#2a7a2a';
-  ctx.shadowColor = '#44cc44';
-  ctx.shadowBlur = 8;
+  var bodyG = ctx.createRadialGradient(fx, fy - bH*0.08, 0, fx, fy, bH*0.72);
+  bodyG.addColorStop(0, '#5ed87a');
+  bodyG.addColorStop(0.5, '#2fa84e');
+  bodyG.addColorStop(1, '#1a5e2a');
+  ctx.fillStyle = bodyG;
   ctx.beginPath();
-  ctx.ellipse(0, 0, FROG.w/2, FROG.h/2, 0, 0, Math.PI*2);
+  ctx.ellipse(fx, fy, bW/2, bH/2, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  // Belly
+  ctx.beginPath();
+  ctx.ellipse(fx, fy + bH*0.1, bW*0.27, bH*0.26, 0, 0, Math.PI*2);
+  ctx.fillStyle = 'rgba(185,245,168,0.42)';
   ctx.fill();
 
   // Eyes
-  const eyeOffset = FROG.eyeState === 'duck' ? 3 : 0;
-  ctx.shadowBlur = 0;
-
-  // Left eye
-  drawEye(-14, -12 + eyeOffset, FROG.eyeState);
-  // Right eye
-  drawEye(14, -12 + eyeOffset, FROG.eyeState);
+  var eyeY = fy - bH*0.38;
+  var eyeOX = bW*0.31;
+  for (var s = -1; s <= 1; s += 2) {
+    var ex = fx + s * eyeOX;
+    var ey2 = eyeY + (wince > 0 ? wince * 3.5 : 0);
+    ctx.beginPath();
+    ctx.arc(ex, ey2, 7.5, 0, Math.PI*2);
+    ctx.fillStyle = '#d8f5c0'; ctx.fill();
+    ctx.strokeStyle = '#2a8a40'; ctx.lineWidth = 1.5; ctx.stroke();
+    // Pupil
+    var ps = frog.pupilScale;
+    ctx.beginPath();
+    ctx.ellipse(ex + s*0.8, ey2 + (wince>0?2:0), 3.5*ps, 4.2*ps, 0, 0, Math.PI*2);
+    ctx.fillStyle = '#091508'; ctx.fill();
+    // Wince lid
+    if (wince > 0) {
+      ctx.save();
+      ctx.globalAlpha = wince * 0.85;
+      ctx.beginPath();
+      ctx.arc(ex, ey2, 7.5, Math.PI, Math.PI*2);
+      ctx.fillStyle = '#2a8a40'; ctx.fill();
+      ctx.restore();
+    }
+  }
 
   // Mouth
-  ctx.strokeStyle = '#1a5a1a';
-  ctx.lineWidth = 2;
   ctx.beginPath();
-  if (FROG.eyeState === 'wince') {
-    // Drooped
-    ctx.moveTo(-10, 8);
-    ctx.quadraticCurveTo(0, 14, 10, 8);
-  } else if (FROG.eyeState === 'catch') {
-    // Happy/open
-    ctx.moveTo(-10, 6);
-    ctx.quadraticCurveTo(0, 2, 10, 6);
+  if (wince > 0) {
+    ctx.moveTo(fx - bW*0.17, fy + bH*0.06);
+    ctx.quadraticCurveTo(fx, fy + bH*0.18*wince, fx + bW*0.17, fy + bH*0.06);
   } else {
-    // Normal
-    ctx.moveTo(-8, 8);
-    ctx.lineTo(8, 8);
+    ctx.moveTo(fx - bW*0.17, fy + bH*0.06);
+    ctx.quadraticCurveTo(fx, fy + bH*(tongue.phase!=='idle' ? -0.04 : 0.02), fx + bW*0.17, fy + bH*0.06);
   }
-  ctx.stroke();
+  ctx.strokeStyle = '#1a5e2a'; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.stroke();
+
+  // Dodge coil
+  if (frog.duck > 0.28) {
+    ctx.save();
+    ctx.globalAlpha = frog.duck * 0.8;
+    ctx.beginPath();
+    ctx.arc(fx, fy + bH*0.06, bW*0.14, 0, Math.PI*2);
+    ctx.strokeStyle = '#e85a80'; ctx.lineWidth = 3.5; ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.restore();
 }
 
-function drawEye(ex, ey, state) {
-  ctx.fillStyle = '#ffffff';
-  ctx.beginPath();
-  ctx.arc(ex, ey, 7, 0, Math.PI*2);
-  ctx.fill();
+function drawStreakRing() {
+  if (streak < 1) return;
+  var fx = frog.x, fy = frog.y;
+  var r = frog.w * 0.78;
+  var progress = Math.min(streak / 15, 1);
+  var rHue = streak >= 5 ? 28 : 118;
+  var crA = frog.streakRingCrack;
 
-  // Pupil
-  ctx.fillStyle = '#111';
-  const pupilR = state === 'catch' ? 5 : state === 'wince' ? 2 : 3;
-  const pupilOffY = state === 'wince' ? 1 : 0;
+  ctx.save();
+  // Track
   ctx.beginPath();
-  ctx.arc(ex, ey + pupilOffY, pupilR, 0, Math.PI*2);
-  ctx.fill();
+  ctx.arc(fx, fy, r, 0, Math.PI*2);
+  ctx.strokeStyle = 'hsla(' + rHue + ',55%,28%,0.45)';
+  ctx.lineWidth = 5; ctx.stroke();
+
+  // Fill arc
+  ctx.beginPath();
+  ctx.arc(fx, fy, r, -Math.PI/2, -Math.PI/2 + progress*Math.PI*2);
+  ctx.strokeStyle = crA > 0 ? 'hsla(0,80%,60%,' + (1-crA*0.4) + ')' : 'hsl(' + rHue + ',100%,65%)';
+  ctx.lineWidth = 5;
+  ctx.shadowColor = 'hsl(' + rHue + ',100%,65%)';
+  ctx.shadowBlur = 10; ctx.stroke(); ctx.shadowBlur = 0;
+
+  // Crack shards
+  if (crA > 0) {
+    ctx.globalAlpha = crA;
+    ctx.strokeStyle = '#aaa'; ctx.lineWidth = 1.5;
+    for (var ci = 0; ci < 6; ci++) {
+      var ca = (ci/6)*Math.PI*2;
+      ctx.beginPath();
+      ctx.moveTo(fx + Math.cos(ca)*r, fy + Math.sin(ca)*r);
+      ctx.lineTo(fx + Math.cos(ca)*(r+13), fy + Math.sin(ca)*(r+13));
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Streak label
+  ctx.font = 'bold 13px Segoe UI,system-ui';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'hsl(' + rHue + ',100%,76%)';
+  ctx.fillText('\xD7' + streak, fx, fy + frog.h * 0.62);
+  ctx.textBaseline = 'alphabetic';
+  ctx.restore();
+}
+
+function drawPopups() {
+  for (var di = 0; di < dodgePopups.length; di++) {
+    var d = dodgePopups[di];
+    ctx.save();
+    ctx.globalAlpha = d.alpha;
+    ctx.font = 'bold 18px Segoe UI,system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#44ff88';
+    ctx.fillText('DODGE! +1', d.x, d.y);
+    ctx.restore();
+  }
+  for (var si = 0; si < scorePopups.length; si++) {
+    var sp = scorePopups[si];
+    ctx.save();
+    ctx.globalAlpha = sp.alpha;
+    ctx.translate(sp.x, sp.y);
+    ctx.scale(sp.scale, sp.scale);
+    ctx.font = 'bold ' + (streak > 5 ? 24 : 17) + 'px Segoe UI,system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = streak >= 10 ? 'hsl(' + (bgHue%360) + ',100%,72%)' : '#ffffff';
+    ctx.shadowColor = 'rgba(0,0,0,0.6)';
+    ctx.shadowBlur = 4;
+    ctx.fillText(sp.text, 0, 0);
+    ctx.restore();
+  }
 }
 
 function drawHUD() {
-  // Score
   ctx.save();
-  ctx.font = 'bold 32px "Segoe UI", sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffffff';
-  ctx.shadowColor = `hsl(${bgHue}, 100%, 60%)`;
-  ctx.shadowBlur = 10;
-  ctx.fillText(score, LOGICAL_W/2, 50);
+  // Score
+  ctx.font = 'bold 34px Segoe UI,system-ui';
+  ctx.fillStyle = '#fff';
+  ctx.shadowColor = 'hsl(' + (bgHue%360) + ',80%,55%)';
+  ctx.shadowBlur = 14;
+  ctx.fillText(score, W/2, 40);
+  ctx.shadowBlur = 0;
+
+  // Best
+  if (bestScore > 0) {
+    ctx.font = '13px Segoe UI,system-ui';
+    ctx.fillStyle = 'rgba(255,255,255,0.48)';
+    ctx.fillText('Best: ' + bestScore, W/2, 58);
+  }
+
+  // Target
+  if (TARGET > 0) {
+    ctx.font = 'bold 13px Segoe UI,system-ui';
+    ctx.fillStyle = score >= TARGET ? '#44ff88' : '#ffaa30';
+    ctx.fillText('Target: ' + TARGET, W/2, bestScore > 0 ? 74 : 58);
+  }
 
   // Phase
-  const phaseLabels = ['', 'PHASE 1', 'PHASE 2', 'PHASE 3', 'PHASE 4', 'PHASE 5', '∞'];
-  ctx.font = '13px "Segoe UI", sans-serif';
-  ctx.fillStyle = `hsl(${bgHue}, 80%, 65%)`;
-  ctx.shadowBlur = 0;
-  ctx.fillText(phaseLabels[phase] || '∞', LOGICAL_W/2, 70);
-
-  // Best score top-left
-  ctx.textAlign = 'left';
-  ctx.font = '12px "Segoe UI", sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.4)';
-  ctx.fillText(`BEST ${bestScore}`, 12, 24);
-  if (TARGET > 0) {
-    ctx.fillStyle = '#ffdd44';
-    ctx.fillText(`TARGET ${TARGET}`, 12, 40);
-  }
-
-  // Streak top-right
   ctx.textAlign = 'right';
-  if (streak > 0) {
-    ctx.font = `bold ${14 + streak * 0.4}px "Segoe UI", sans-serif`;
-    ctx.fillStyle = streak >= 15 ? '#ff8844' : streak >= 10 ? '#ffcc44' : streak >= 5 ? '#88ff44' : '#ffffff';
-    ctx.shadowColor = ctx.fillStyle;
-    ctx.shadowBlur = streak >= 5 ? 12 : 0;
-    ctx.fillText(`${streak}×`, LOGICAL_W - 12, 30);
-  }
+  ctx.font = '11px Segoe UI,system-ui';
+  ctx.fillStyle = 'hsl(' + (bgHue%360) + ',80%,68%)';
+  ctx.fillText('PHASE ' + phase, W - 12, 20);
 
-  // Frenzy timer bar
-  if (frenzyActive) {
-    const barW = (frenzyTimer / 90) * (LOGICAL_W - 40);
-    ctx.fillStyle = `hsla(${bgHue+40}, 100%, 60%, 0.8)`;
-    ctx.fillRect(20, 78, barW, 4);
-    ctx.strokeStyle = `hsla(${bgHue+40}, 100%, 70%, 0.5)`;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(20, 78, LOGICAL_W - 40, 4);
+  // Dodge indicator
+  if (dodging) {
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 13px Segoe UI,system-ui';
+    ctx.fillStyle = 'rgba(100,255,145,0.72)';
+    ctx.fillText('\u25CF HOLD', W/2, H - 18);
   }
 
   ctx.restore();
@@ -1173,153 +1059,172 @@ function drawStart() {
   ctx.textAlign = 'center';
 
   // Title
-  ctx.font = 'bold 44px "Segoe UI", sans-serif';
-  ctx.fillStyle = `hsl(120, 100%, 60%)`;
-  ctx.shadowColor = `hsl(120, 100%, 40%)`;
-  ctx.shadowBlur = 20;
-  ctx.fillText('CANOPY SNAG', LOGICAL_W/2, LOGICAL_H/2 - 100);
-
-  // Frog hint
-  ctx.font = '18px "Segoe UI", sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  ctx.font = 'bold 44px Segoe UI,system-ui';
+  ctx.shadowColor = '#40ff80';
+  ctx.shadowBlur = 24;
+  ctx.fillStyle = '#cdffd8';
+  ctx.fillText('CANOPY SNAG', W/2, H*0.28);
   ctx.shadowBlur = 0;
-  ctx.fillText('Tap LEFT  ←  to catch left bugs', LOGICAL_W/2, LOGICAL_H/2 - 30);
-  ctx.fillText('Tap RIGHT  →  to catch right bugs', LOGICAL_W/2, LOGICAL_H/2);
-  ctx.fillText('HOLD 0.4s to DODGE poison ☠', LOGICAL_W/2, LOGICAL_H/2 + 35);
 
-  // Tap to start
-  ctx.font = 'bold 22px "Segoe UI", sans-serif';
-  ctx.fillStyle = `hsl(${160 + Math.sin(Date.now()*0.003)*30}, 100%, 70%)`;
-  ctx.shadowColor = ctx.fillStyle;
-  ctx.shadowBlur = 15;
-  ctx.fillText('TAP TO START', LOGICAL_W/2, LOGICAL_H/2 + 110);
+  ctx.font = '16px Segoe UI,system-ui';
+  ctx.fillStyle = '#6be89c';
+  ctx.fillText('Split Tongue  \u2022  Bug Catcher', W/2, H*0.28 + 36);
 
-  if (bestScore > 0) {
-    ctx.font = '14px "Segoe UI", sans-serif';
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.shadowBlur = 0;
-    ctx.fillText(`Best: ${bestScore} pts  |  Streak: ${bestStreak}×`, LOGICAL_W/2, LOGICAL_H/2 + 145);
+  // Draw frog in place
+  drawFrog();
+
+  // Controls
+  var cy = H * 0.6;
+  ctx.font = '15px Segoe UI,system-ui';
+  ctx.fillStyle = 'rgba(255,255,255,0.78)';
+  ctx.fillText('\u2190 TAP LEFT    \u2022    TAP RIGHT \u2192', W/2, cy);
+  ctx.font = '13px Segoe UI,system-ui';
+  ctx.fillStyle = 'rgba(200,255,182,0.62)';
+  ctx.fillText('HOLD 0.4s to DODGE poison bugs', W/2, cy + 28);
+
+  if (TARGET > 0) {
+    ctx.font = 'bold 16px Segoe UI,system-ui';
+    ctx.fillStyle = '#ffaa30';
+    ctx.fillText('Beat ' + TARGET + ' bugs!', W/2, cy + 58);
   }
+
+  // Tap to start pulse
+  var pulse = 0.6 + Math.sin(frameCount * 0.075) * 0.38;
+  ctx.globalAlpha = pulse;
+  ctx.font = 'bold 21px Segoe UI,system-ui';
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText('TAP TO START', W/2, H * 0.86);
+  ctx.globalAlpha = 1;
 
   ctx.restore();
 }
 
 function drawGameOver() {
-  // Dim overlay
   ctx.save();
-  ctx.fillStyle = 'rgba(0,0,0,0.7)';
-  ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+
+  // Dim
+  ctx.fillStyle = 'rgba(0,0,0,0.62)';
+  ctx.fillRect(0, 0, W, H);
+
+  var cx = W/2;
 
   ctx.textAlign = 'center';
+  ctx.font = 'bold 22px Segoe UI,system-ui';
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.fillText('SCORE', cx, H*0.22);
 
-  // Game over text
-  ctx.font = 'bold 42px "Segoe UI", sans-serif';
-  ctx.fillStyle = '#ff4444';
-  ctx.shadowColor = '#ff2222';
-  ctx.shadowBlur = 20;
-  ctx.fillText('GAME OVER', LOGICAL_W/2, LOGICAL_H/2 - 140);
-
-  // Score
-  ctx.font = 'bold 64px "Segoe UI", sans-serif';
-  ctx.fillStyle = '#ffffff';
-  ctx.shadowColor = `hsl(${bgHue}, 100%, 60%)`;
-  ctx.shadowBlur = 16;
-  ctx.fillText(score, LOGICAL_W/2, LOGICAL_H/2 - 60);
-
-  // Phase label
-  const phaseNames = ['', 'Rookie', 'Dual Threat', 'Poison Alert', 'Expert', 'Frenzy Chaser', 'Endless'];
-  ctx.font = '18px "Segoe UI", sans-serif';
-  ctx.fillStyle = `hsl(${bgHue}, 80%, 70%)`;
+  // Score number
+  ctx.font = 'bold 76px Segoe UI,system-ui';
+  ctx.fillStyle = '#fff';
+  ctx.shadowColor = 'hsl(' + (bgHue%360) + ',100%,62%)';
+  ctx.shadowBlur = 22;
+  ctx.fillText(score, cx, H*0.22 + 76);
   ctx.shadowBlur = 0;
-  ctx.fillText(`Personal Best: ${bestScore} — you reached ${phaseNames[phase] || 'Endless'}!`, LOGICAL_W/2, LOGICAL_H/2 - 20);
 
-  // Streak record
-  ctx.font = '16px "Segoe UI", sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  ctx.fillText(`Streak record: ${bestStreak}×`, LOGICAL_W/2, LOGICAL_H/2 + 15);
-
-  // New best?
-  if (score >= bestScore && score > 0) {
-    ctx.font = 'bold 20px "Segoe UI", sans-serif';
-    ctx.fillStyle = '#ffdd44';
-    ctx.shadowColor = '#ffaa00';
-    ctx.shadowBlur = 12;
-    ctx.fillText('NEW BEST! 🏆', LOGICAL_W/2, LOGICAL_H/2 + 50);
+  // New best
+  if (score > 0 && score >= bestScore) {
+    ctx.font = 'bold 18px Segoe UI,system-ui';
+    ctx.fillStyle = '#ffd700';
+    ctx.shadowColor = '#ffd700'; ctx.shadowBlur = 12;
+    ctx.fillText('\u2726 NEW BEST! \u2726', cx, H*0.22 + 104);
+    ctx.shadowBlur = 0;
   }
 
-  // Retry button (appears after delay)
-  if (retryReady) {
-    const pulse = 1 + 0.05 * Math.sin(Date.now() * 0.005);
+  // Streak
+  ctx.font = '14px Segoe UI,system-ui';
+  ctx.fillStyle = 'rgba(200,255,182,0.82)';
+  ctx.fillText('Best Streak: \xD7' + maxStreak + '   All-Time: \xD7' + bestStreak, cx, H*0.22 + 126);
+
+  // Phase milestone
+  ctx.font = 'bold 14px Segoe UI,system-ui';
+  ctx.fillStyle = 'hsl(' + (bgHue%360) + ',82%,72%)';
+  ctx.fillText('You reached: PHASE ' + phase, cx, H*0.22 + 150);
+  ctx.font = '13px Segoe UI,system-ui';
+  ctx.fillStyle = 'hsl(' + (bgHue%360) + ',60%,60%)';
+  ctx.fillText('\u2014 ' + getPhaseName(phase) + ' \u2014', cx, H*0.22 + 168);
+
+  // Tip
+  ctx.font = 'italic 12px Segoe UI,system-ui';
+  ctx.fillStyle = 'rgba(182,232,202,0.6)';
+  ctx.fillText('\uD83D\uDCA1 ' + TIPS[tipIndex % TIPS.length], cx, H*0.22 + 198);
+
+  if (retryTimer <= 0) {
+    var pulse = 0.72 + Math.sin(frameCount * 0.1) * 0.28;
+    var bw = 205, bh = 54, bx = cx - bw/2, by = H*0.79 - bh/2;
+
+    // Retry button
     ctx.save();
-    ctx.translate(LOGICAL_W/2, LOGICAL_H/2 + 115);
-    ctx.scale(pulse, pulse);
-    ctx.fillStyle = `hsl(${bgHue}, 80%, 45%)`;
-    ctx.shadowColor = `hsl(${bgHue}, 100%, 55%)`;
-    ctx.shadowBlur = 20;
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = 'hsl(' + (bgHue%360) + ',65%,32%)';
     ctx.beginPath();
-    ctx.roundRect(-80, -22, 160, 44, 22);
+    if (ctx.roundRect) {
+      ctx.roundRect(bx, by, bw, bh, 27);
+    } else {
+      ctx.rect(bx, by, bw, bh);
+    }
     ctx.fill();
-    ctx.font = 'bold 20px "Segoe UI", sans-serif';
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowBlur = 0;
-    ctx.fillText('RETRY', 0, 7);
+    ctx.strokeStyle = 'hsl(' + (bgHue%360) + ',90%,66%)';
+    ctx.lineWidth = 2.2; ctx.stroke();
     ctx.restore();
 
-    // Share button
-    ctx.save();
-    ctx.translate(LOGICAL_W/2, LOGICAL_H/2 + 180);
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    ctx.beginPath();
-    ctx.roundRect(-70, -18, 140, 36, 18);
-    ctx.fill();
-    ctx.font = '14px "Segoe UI", sans-serif';
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
-    ctx.fillText('SHARE 🐸', 0, 6);
-    ctx.restore();
+    ctx.font = 'bold 21px Segoe UI,system-ui';
+    ctx.fillStyle = '#fff';
+    ctx.fillText('\u25B6  RETRY', cx, H*0.79 + 8);
+
+    // Share
+    ctx.font = '15px Segoe UI,system-ui';
+    ctx.fillStyle = 'rgba(178,255,202,0.72)';
+    ctx.fillText('[ Share Score ]', cx, H*0.79 + 50);
+  } else {
+    ctx.font = '14px Segoe UI,system-ui';
+    ctx.fillStyle = 'rgba(255,255,255,0.38)';
+    ctx.fillText('\u23F3 ' + retryTimer.toFixed(1) + 's', cx, H*0.79);
   }
 
   ctx.restore();
 }
 
-// Share tap
-canvas.addEventListener('click', e => {
-  if (state !== STATE.GAMEOVER || !retryReady) return;
-  const rect = canvas.getBoundingClientRect();
-  const rx = (e.clientX - rect.left) / rect.width * LOGICAL_W;
-  const ry = (e.clientY - rect.top) / rect.height * LOGICAL_H;
-  const shareY = LOGICAL_H/2 + 180;
-  if (Math.abs(rx - LOGICAL_W/2) < 70 && Math.abs(ry - shareY) < 20) {
-    doShare();
-  }
-});
+// ── SHARE ─────────────────────────────────────────────────────────────────────
+function getStreakMessage(s) {
+  if (s < 5) return "I'm still learning the dodge...";
+  if (s < 10) return "Fire tongue activated \uD83D\uDD25";
+  if (s < 15) return "Background shifted on me \uD83C\uDF3F";
+  return "FULL FRENZY \uD83D\uDC38\u26A1";
+}
 
-function doShare() {
-  const msgs = [
-    streak < 5 ? "I'm still learning the dodge..." :
-    streak < 10 ? "Fire tongue activated 🔥" :
-    streak < 15 ? "Background shifted on me 🌿" :
-    "FULL FRENZY 🐸⚡"
-  ];
-  const newSeed = (Date.now() & 0xffffffff);
-  const url = `${location.origin}${location.pathname}?seed=${newSeed}&target=${score}`;
-  const text = `🐸 I caught ${score} bugs in CANOPY SNAG — ${msgs[0]}\nCan you beat my ${bestStreak}× streak?\nPlay free: ${url}\n#CanopySnag #HyperCasual`;
+function shareScore() {
+  var msg = '\uD83D\uDC38 I caught ' + score + ' bugs in CANOPY SNAG \u2014 ' + getStreakMessage(maxStreak) +
+    '\nCan you beat my ' + maxStreak + '\xD7 streak?' +
+    '\nPlay free: https://balinti.github.io/canopy-snag/?target=' + score + '&seed=' + SEED +
+    '\n#CanopySnag #HyperCasual';
   if (navigator.share) {
-    navigator.share({ title: 'CANOPY SNAG', text }).catch(() => {});
-  } else {
-    navigator.clipboard?.writeText(text);
+    navigator.share({ title: 'Canopy Snag', text: msg }).catch(function(){});
+    return;
+  }
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(msg).then(function() {
+      scorePopups.push({ x: W/2, y: H*0.72, text: 'Copied!', alpha: 1, scale: 1, timer: 1.2 });
+    }).catch(function(){});
   }
 }
 
-// ─── LOOP ─────────────────────────────────────────────────────────────────────
+// ── LOOP ──────────────────────────────────────────────────────────────────────
 function loop(ts) {
   update(ts);
   draw();
   requestAnimationFrame(loop);
 }
 
-// ─── BOOT ─────────────────────────────────────────────────────────────────────
-resetGame();
-requestAnimationFrame(ts => { lastTime = ts; requestAnimationFrame(loop); });
+// ── BOOT ──────────────────────────────────────────────────────────────────────
+resize();
+resetFrog();
+initFireflies();
+
+requestAnimationFrame(function(ts) {
+  lastTime = ts;
+  lastRealTime = ts;
+  requestAnimationFrame(loop);
+});
 </script>
 </body>
 </html>
